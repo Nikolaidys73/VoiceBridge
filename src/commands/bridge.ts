@@ -1,4 +1,4 @@
-import { ChatInputCommandInteraction, SlashCommandBuilder, ChannelType, VoiceChannel } from 'discord.js';
+import { ChatInputCommandInteraction, SlashCommandBuilder, ChannelType, VoiceChannel, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
 import { BridgeManager } from '../bridge/BridgeManager';
 import { config } from '../config';
 import { logger } from '../utils/logger';
@@ -28,7 +28,8 @@ export const data = new SlashCommandBuilder()
             .addChannelTypes(ChannelType.GuildVoice)
         )
     )
-    .addSubcommand(sub => sub.setName('status').setDescription('Get current bridge status'));
+    .addSubcommand(sub => sub.setName('status').setDescription('Get current bridge status'))
+    .addSubcommand(sub => sub.setName('control').setDescription('Open interactive control panel'));
 
 export async function execute(interaction: ChatInputCommandInteraction, bridgeManager: BridgeManager) {
     const subCommand = interaction.options.getSubcommand();
@@ -38,6 +39,9 @@ export async function execute(interaction: ChatInputCommandInteraction, bridgeMa
 
     if (subCommand === 'start') {
         const bridge = bridgeManager.createBridge(guildId);
+
+        // Auto-assign the user who started the bridge as the Commander
+        bridge.mixer.commanderUserId = interaction.user.id;
 
         await interaction.deferReply();
 
@@ -125,5 +129,72 @@ export async function execute(interaction: ChatInputCommandInteraction, bridgeMa
 
         const channels = bridge.getBridgedChannels();
         await interaction.reply({ content: `Bridge is active.\nBridged Channels: ${channels.map(id => `<#${id}>`).join(', ') || 'None'}` });
+    }
+    else if (subCommand === 'control') {
+        const bridge = bridgeManager.getBridge(guildId);
+        if (!bridge) {
+            await interaction.reply({ content: 'No active bridge for this server.', ephemeral: true });
+            return;
+        }
+
+        const embed = new EmbedBuilder()
+            .setTitle('Bridge Control Panel 🎛️')
+            .setDescription('Manage the current active bridge session.')
+            .setColor('#2b2d31')
+            .addFields([
+                { name: 'Status', value: bridge.mixer.isPaused ? '⏸️ Paused' : '▶️ Active', inline: true },
+                { name: 'Echo', value: bridge.mixer.echoEnabled ? '🟢 Enabled' : '🔴 Disabled', inline: true },
+                { name: 'Commander Mode', value: bridge.mixer.commanderChannelId ? `📢 Active (<#${bridge.mixer.commanderChannelId}>)` : '❌ Disabled', inline: true },
+                { name: 'Bridged Channels', value: bridge.getBridgedChannels().map(id => `<#${id}>`).join('\n') || 'None' }
+            ]);
+
+        const row = new ActionRowBuilder<ButtonBuilder>()
+            .addComponents(
+                new ButtonBuilder()
+                    .setCustomId('btn_bridge_pause')
+                    .setLabel(bridge.mixer.isPaused ? 'Resume' : 'Pause')
+                    .setEmoji(bridge.mixer.isPaused ? '▶️' : '⏸️')
+                    .setStyle(bridge.mixer.isPaused ? ButtonStyle.Success : ButtonStyle.Secondary),
+                new ButtonBuilder()
+                    .setCustomId('btn_bridge_echo')
+                    .setLabel('Toggle Echo')
+                    .setStyle(bridge.mixer.echoEnabled ? ButtonStyle.Primary : ButtonStyle.Secondary),
+                new ButtonBuilder()
+                    .setCustomId('btn_bridge_stop')
+                    .setLabel('Disconnect All')
+                    .setStyle(ButtonStyle.Danger),
+            );
+
+        // Setup commander mode if user is in a voice channel
+        const member = await interaction.guild?.members.fetch(interaction.user.id);
+        const voiceChannelId = member?.voice.channelId;
+        const cmndRow = new ActionRowBuilder<ButtonBuilder>()
+            .addComponents(
+                new ButtonBuilder()
+                    .setCustomId('btn_bridge_commander')
+                    .setLabel('Reclamar Comandante / Desactivar')
+                    .setStyle(ButtonStyle.Success)
+                    .setDisabled(!voiceChannelId)
+            );
+
+        const volRow = new ActionRowBuilder<StringSelectMenuBuilder>()
+            .addComponents(
+                new StringSelectMenuBuilder()
+                    .setCustomId('select_bridge_volume')
+                    .setPlaceholder('Adjust volume for a channel...')
+                    .addOptions(
+                        bridge.getBridgedChannels().length > 0 ? bridge.getBridgedChannels().map((chId) => {
+                            const currentVol = bridge.mixer.volumeMultipliers.get(chId) ?? 1.0;
+                            const channelName = interaction.guild?.channels.cache.get(chId)?.name || 'Canal Desconocido';
+                            return new StringSelectMenuOptionBuilder()
+                                .setLabel(`🔊 ${channelName}`)
+                                .setDescription(`Current volume: ${Math.round(currentVol * 100)}%`)
+                                .setValue(chId)
+                        }) : [new StringSelectMenuOptionBuilder().setLabel('No channels').setValue('none')]
+                    )
+                    .setDisabled(bridge.getBridgedChannels().length === 0)
+            );
+
+        await interaction.reply({ embeds: [embed], components: [row, cmndRow, volRow] });
     }
 }

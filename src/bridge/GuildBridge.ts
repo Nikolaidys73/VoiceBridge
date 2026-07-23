@@ -15,7 +15,7 @@ export class GuildBridge {
     private receivers = new Map<string, VoiceReceiver>();
 
     private transmitters = new Map<string, VoiceTransmitter>();
-    private mixer: AudioMixer;
+    public mixer: AudioMixer;
 
     constructor(guildId: string, manager: WorkerManager, config: AppConfig) {
         this.guildId = guildId;
