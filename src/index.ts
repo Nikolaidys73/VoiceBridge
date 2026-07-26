@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, REST, Routes } from 'discord.js';
+import { Client, GatewayIntentBits, REST, Routes, ActivityType } from 'discord.js';
 import { config } from './config';
 import { WorkerManager } from './bridge/WorkerManager';
 import { BridgeManager } from './bridge/BridgeManager';
@@ -17,6 +17,9 @@ const bridgeManager = new BridgeManager(workerManager, config);
 
 masterClient.once('ready', async () => {
     logger.info(`Master Bot logged in as ${masterClient.user?.tag}`);
+
+    // Set a clearly visible status to debug Railway deployments
+    masterClient.user?.setActivity("Test Railway Update v2.1", { type: ActivityType.Playing });
 
     // Initialize workers
     await workerManager.initialize();
